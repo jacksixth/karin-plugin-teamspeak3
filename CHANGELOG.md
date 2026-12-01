@@ -1,6 +1,13 @@
 # Changelog
 
 
+## [1.15.0](https://github.com/jacksixth/karin-plugin-teamspeak3/compare/v1.14.0...v1.15.0) (2026-12-01)
+
+
+### Features
+
+* **ts3:** 增强 TS3 连接和通知功能，支持 Markdown 格式输出 ([a51ce89](https://github.com/jacksixth/karin-plugin-teamspeak3/commit/a51ce89d68cfa72171d610edf40c617d7ec64568))
+
 ## [1.14.0](https://github.com/jacksixth/karin-plugin-teamspeak3/compare/v1.13.0...v1.14.0) (2026-11-23)
 
 
