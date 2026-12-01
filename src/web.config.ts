@@ -1,6 +1,6 @@
-import { Config } from "config/config/config.d"
-import { components, logger, writeJsonSync } from "node-karin"
-import { config, dirConfig } from "./utils"
+import type { Config } from "config/config/config.d"
+import { components } from "node-karin"
+import { config, writeConfigFile } from "./utils"
 export default {
   info: {
     // 插件信息配置
@@ -140,12 +140,7 @@ export default {
   ],
 
   /** 前端点击保存之后调用的方法 */
-  save: (config: Config) => {
-    logger.info("保存的配置:", config)
-    writeJsonSync(`${dirConfig}/config.json`, config)
-    return {
-      success: true,
-      message: "保存成功",
-    }
-  },
+  save: (config: Config) => writeConfigFile(config)
+    ? { success: true, message: "保存成功" }
+    : { success: false, message: "保存失败，请检查配置文件是否可写" },
 }

@@ -1,25 +1,23 @@
-import { readFileSync, writeFileSync } from "node:fs"
-import { dirPath, basename } from "@/utils"
+import { randomUUID } from "node:crypto"
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { dirPath, basename } from "./dir.js"
+import chokidar from "node-karin/chokidar"
 import {
-  watch,
   logger,
   basePath,
-  filesByExt,
   copyConfigSync,
   requireFileSync,
   clearRequireFile,
 } from "node-karin"
-import { Config } from "../../config/config/config.d"
-import teamspeak3 from "@/apps/ts3"
+import type { Config } from "../../config/config/config.d"
 export const dir = `${basePath}/${basename}`
 export const dirConfig = `${dir}/config`
 const configFile = `${dirConfig}/config.json`
+let onConfigChange: (() => void) | undefined
 
 const defDir = `${dirPath}/config`
 const defConfig = `${defDir}/config`
-
-/** 最近一次读写的原始配置 用于判断是否需要重连ts3 */
-let lastConfig: Partial<Config> | null = null
 
 /**
  * @description 初始化配置文件
@@ -30,7 +28,7 @@ copyConfigSync(defConfig, dirConfig, [".json"])
  * @description 配置文件
  */
 export const config = (): Config => {
-  const cfg = requireFileSync(`${dirConfig}/config.json`) as Config
+  const cfg = requireFileSync(configFile) as Partial<Config>
   const def = requireFileSync(`${defConfig}/config.json`) as Config
   return { ...def, ...cfg }
 }
@@ -58,16 +56,23 @@ const readConfigFile = (): ReadConfigResult => {
 /**
  * @description 写回配置文件并清理缓存
  */
-const writeConfigFile = (cfg: Partial<Config>): boolean => {
+export const writeConfigFile = (cfg: Partial<Config>): boolean => {
+  const tempFile = `${configFile}.${randomUUID()}.tmp`
   try {
-    writeFileSync(configFile, `${JSON.stringify(cfg, null, 2)}\n`)
-    lastConfig = cfg
-    clearRequireFile(configFile)
-    return true
+    writeFileSync(tempFile, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 })
+    renameSync(tempFile, configFile)
   } catch (error) {
     logger.error("ts3 配置文件写入失败:", error)
+    try {
+      rmSync(tempFile, { force: true })
+    } catch (cleanupError) {
+      logger.error("ts3 临时配置文件清理失败:", cleanupError)
+    }
     return false
   }
+  clearRequireFile(configFile)
+  onConfigChange?.()
+  return true
 }
 
 export type NoticeGroupResult =
@@ -94,7 +99,10 @@ export const setNoticeGroup = (
     return "read-error"
   }
   const cfg = read.config
-  const groups = (cfg.NOTICE_GROUP_NO ?? []).map(String)
+  const defaultConfig = requireFileSync(`${defConfig}/config.json`) as Config
+  const storedGroups = cfg.NOTICE_GROUP_NO ?? defaultConfig.NOTICE_GROUP_NO
+  if (!Array.isArray(storedGroups)) return "read-error"
+  const groups = [...new Set(storedGroups.map(String))]
   if (enable) {
     if (groups.includes(groupId)) return "exists"
     groups.push(groupId)
@@ -113,50 +121,24 @@ export const setNoticeGroup = (
  */
 export const pkg = () => requireFileSync(`${dirPath}/package.json`)
 
-/** 修改这些配置后需要重连ts3 */
-const reconnectKeys: Array<keyof Config> = [
-  "HOST",
-  "PROTOCOL",
-  "QUERY_PORT",
-  "SERVER_PORT",
-  "USERNAME",
-  "PASSWORD",
-  "NICKNAME",
-  "RECONNECT_TIMER",
-  "DIS_NOTIFY_NAME_LIST",
-]
-
-const needReconnect = (
-  old?: Partial<Config>,
-  now?: Partial<Config>,
-) => {
-  if (!old || !now) return true
-  return reconnectKeys.some(
-    (key) => JSON.stringify(old[key]) !== JSON.stringify(now[key]),
-  )
+export const watchConfig = (onChange: () => void) => {
+  onConfigChange = onChange
+  const watchedFile = resolve(configFile)
+  const reload = () => {
+    clearRequireFile(configFile)
+    onChange()
+  }
+  const reloadConfigFile = (file: string) => {
+    if (resolve(file) === watchedFile) reload()
+  }
+  // Watch the directory so atomic replacement does not detach the watcher.
+  chokidar.watch(dirConfig, {
+    depth: 0,
+    ignoreInitial: true,
+    awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 },
+  })
+    .on("change", reloadConfigFile)
+    .on("add", reloadConfigFile)
+    .on("ready", reload)
+    .on("error", () => logger.error("ts3 配置文件监听失败"))
 }
-
-/**
- * @description 监听配置文件
- */
-setTimeout(() => {
-  const list = filesByExt(dirConfig, ".json", "abs")
-  list.forEach((file) =>
-    watch(
-      file,
-      (
-        old: Partial<Config> | undefined,
-        now: Partial<Config> | undefined,
-      ) => {
-        logger.info("旧数据:\n", old)
-        logger.info("新数据:\n", now)
-        const prev = lastConfig ?? old
-        lastConfig = now ?? null
-        // 仅通知群号变化时无需重连 事件监听中会实时读取最新配置
-        if (needReconnect(prev, now)) {
-          teamspeak3.init()
-        }
-      },
-    ),
-  )
-}, 2000)

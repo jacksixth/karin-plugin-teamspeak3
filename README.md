@@ -40,7 +40,7 @@ karin 下的 [teamspeak](https://www.teamspeak.com/zh-CN/) 插件，使用 ts �
    ```
 3. 群主或管理员可在群聊中发送 `开启ts通知` / `关闭ts通知`，自动把本群加入/移出 TS 进出通知列表（QQBot 适配器下保存的是群 openid）。
    - 以上指令前缀支持 `/` 或 `#`，例如 `/开启ts通知`、`#人数`。
-4. 可以通过调用接口 `/api/teamspeak/getAllUserList` 来获取当前服务器内所有频道内人数和进入时长包括没人在的频道，返回的数据格式为：
+4. 可以通过调用接口 `/api/teamspeak/getAllUserList` 获取各频道的在线用户和连接时长，包括空频道。同名频道的用户会合并到同一个键。服务器未连接或查询失败时返回 HTTP `503` 和 `{"error":"TS3 服务器暂时不可用"}`。成功时返回：
 
 ```
 {
@@ -55,6 +55,6 @@ karin 下的 [teamspeak](https://www.teamspeak.com/zh-CN/) 插件，使用 ts �
    频道3:[{}],
    ...
    },
-  count: "频道内总人数"
+   count: 4 // 总在线人数
 }
 ```

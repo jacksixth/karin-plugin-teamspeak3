@@ -1,6 +1,7 @@
 import { karin, segment, logger, type Message } from "node-karin"
 import teamspeak3 from "./ts3.js"
 import { setNoticeGroup } from "../utils/index.js"
+
 const loggerPluginName = logger.chalk.hex("#90CAF9")(" ===== ts3 ===== ")
 /**
  * 渲染ts3服务器内存在用户的列表
@@ -9,19 +10,18 @@ const loggerPluginName = logger.chalk.hex("#90CAF9")(" ===== ts3 ===== ")
 export const image = karin.command(
   /^[/#]?人数$/,
   async (e) => {
+    const markdown = e.bot.adapter.protocol === "qqbot"
+    let list: string | undefined
     try {
-      const list = await teamspeak3.getAllChannelList()
-      if (list) {
-        await e.reply(segment.text(list))
-      } else {
-        await e.reply(segment.text("获取频道列表失败,可能是连接ts3服务器失败"))
-      }
-      return true
+      list = await teamspeak3.getAllChannelList(markdown)
     } catch (error) {
       logger.error(loggerPluginName, error)
-      await e.reply(JSON.stringify(error))
-      return true
     }
+    const failure = "获取频道列表失败，可能是连接 TS3 服务器失败"
+    await e.reply(markdown
+      ? segment.markdown(list ?? `## ⚠️ TS3 暂不可用\n\n${failure}`)
+      : segment.text(list ?? failure))
+    return true
   },
   {
     /** 插件优先级 */
@@ -40,12 +40,16 @@ export const image = karin.command(
  * 仅群主、管理员或karin的主人/管理员可以操作
  */
 const toggleNotice = async (e: Message, enable: boolean) => {
+  const reply = (message: string) => e.reply(e.bot.adapter.protocol === "qqbot"
+    ? segment.markdown(`## 🔔 TS3 群通知\n\n${message}`)
+    : segment.text(message))
+
   if (!e.isGroup) {
-    await e.reply(segment.text("该指令仅限群聊使用"))
+    await reply("该指令仅限群聊使用")
     return true
   }
   if (!e.hasPermission("group.admin")) {
-    await e.reply(segment.text("只有群主或管理员才能开启或关闭 TS 通知"))
+    await reply("只有群主或管理员才能开启或关闭 TS 通知")
     return true
   }
   const groupId = e.groupId
@@ -77,7 +81,7 @@ const toggleNotice = async (e: Message, enable: boolean) => {
     loggerPluginName +
       `群 ${groupId} ${enable ? "开启" : "关闭"}ts通知: ${result}`,
   )
-  await e.reply(segment.text(message))
+  await reply(message)
   return true
 }
 
